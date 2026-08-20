@@ -1,0 +1,330 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NJMC CRM Local</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<!-- TOAST CONTAINER (BUG 6 FIX: no more alert()) -->
+<div id="toast-container"></div>
+
+<div class="sidebar">
+    <div>
+        <div class="logo">NJMC.</div>
+        <div class="search-box">
+            <input type="text" placeholder="Buscar clientes..." id="global-search">
+        </div>
+        <nav>
+            <a href="#" class="nav-item active" data-target="dashboard">📊 Dashboard</a>
+            <a href="#" class="nav-item" data-target="kanban">📋 Esteira de Vendas</a>
+            <a href="#" class="nav-item" data-target="comissoes">💰 Comissões</a>
+            <a href="#" class="nav-item" data-target="financeiro">🏦 Financeiro</a>
+            <a href="#" class="nav-item" data-target="simulador">🧮 Simulador</a>
+            <a href="#" class="nav-item" data-target="config">⚙️ Configurações</a>
+        </nav>
+    </div>
+    <div class="bottom-sidebar">
+        <div class="user-profile" style="display:flex; align-items:center; justify-content:space-between;">
+            <div>Equipe NJMC<br><span>Admin</span></div>
+            <div id="conn-status" class="conn-status disconnected" title="Sem conexãoão"></div>
+        </div>
+        <button class="btn-danger" onclick="desligarServidor()" style="width:100%; margin-top:10px;">⏻ Desligar Servidor</button>
+    </div>
+</div>
+
+<div class="main-content">
+
+    <!-- DASHBOARD -->
+    <section id="dashboard" class="page active">
+        <div class="sync-bar" id="alert-chip">⚠️ Sincronizando dados com Google Sheets...</div>
+        <div class="kpi-row">
+            <div class="card kpi-card">
+                <p>Novos Leads</p>
+                <h3 id="kpi-leads">--</h3>
+                <span class="kpi-sub" id="kpi-leads-sub"></span>
+            </div>
+            <div class="card kpi-card">
+                <p>Pipeline (R$)</p>
+                <h3 id="kpi-pipe">--</h3>
+                <span class="kpi-sub" id="kpi-pipe-sub"></span>
+            </div>
+            <div class="card kpi-card">
+                <p>Fechados no Mês</p>
+                <h3 id="kpi-fechados">--</h3>
+                <span class="kpi-sub" id="kpi-fechados-sub"></span>
+            </div>
+            <div class="card kpi-card">
+                <p>Ticket Médio</p>
+                <h3 id="kpi-ticket">--</h3>
+                <span class="kpi-sub" id="kpi-ticket-sub"></span>
+            </div>
+        </div>
+        <div class="grid-row">
+            <div class="card" style="flex:1;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                    <h2>Meta do Mês</h2>
+                    <span id="gauge-pct" style="font-size:20px; font-weight:800; color:#10B981;">0%</span>
+                </div>
+                <div style="position:relative; height:180px;"><canvas id="gaugeChart"></canvas></div>
+                <p style="text-align:center; font-size:12px; color:#6B7280; margin-top:5px;">Meta: R$ 500.000</p>
+            </div>
+            <div class="card" style="flex:2;">
+                <h2>Distribuição por Status</h2>
+                <div style="position:relative; height:200px;"><canvas id="statusChart"></canvas></div>
+            </div>
+            <div class="card" style="flex:2;">
+                <h2>Volume por Tipo</h2>
+                <div style="position:relative; height:200px;"><canvas id="tipoChart"></canvas></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- KANBAN -->
+    <section id="kanban" class="page">
+        <div class="header">
+            <h2>Esteira de Vendas</h2>
+            <div style="display:flex; gap:10px; align-items:center;">
+                <input type="text" class="input-light" placeholder="Buscar nome ou CPF..." id="kanban-search">
+                <button class="btn-primary" onclick="abrirModalLead()">+ Novo Cliente</button>
+            </div>
+        </div>
+        <div class="kanban-board" id="kanban-board"></div>
+    </section>
+
+    <!-- COMISSOES -->
+    <section id="comissoes" class="page">
+        <div class="header">
+            <h2>Gerenciar Comissões</h2>
+            <div style="display:flex; gap:10px; align-items:center;">
+                <label style="font-size:13px; color:#6B7280;">% Comissão padrão:</label>
+                <!-- BUG 3 FIX: % configurável -->
+                <input type="number" id="com-pct-global" class="input-light" value="2.50" step="0.1" min="0.1" max="10" style="width:80px;" oninput="renderComissãoes()">
+                <span style="font-size:13px; color:#6B7280;">%</span>
+            </div>
+        </div>
+        <div class="kpi-row">
+            <div class="card"><p>Total Comissionamento</p><h3 id="com-total">R$ 0,00</h3></div>
+            <div class="card"><p>Total do Mês</p><h3 id="com-mes">R$ 0,00</h3></div>
+            <!-- BUG 4 FIX: pago e pendente separados -->
+            <div class="card"><p>Total Pago</p><h3 id="com-pago" style="color:#059669;">R$ 0,00</h3></div>
+            <div class="card"><p>Total Pendente</p><h3 id="com-pend" style="color:#D97706;">R$ 0,00</h3></div>
+        </div>
+        <div class="card" style="padding:0; overflow:hidden;">
+            <table class="data-table" id="table-comissoes">
+                <thead>
+                    <tr>
+                        <th>CLIENTE</th>
+                        <th>VENDEDOR</th>
+                        <th>TIPO</th>
+                        <th>VALOR VENDA</th>
+                        <th>COMISSÃO (%)</th>
+                        <th>VALOR COMISSÃO</th>
+                        <th>STATUS</th>
+                        <th>AÇÃO</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- FINANCEIRO -->
+    <section id="financeiro" class="page">
+        <div class="header">
+            <h2>Financeiro</h2>
+            <!-- BUG 7 FIX: Exportar PDF funcional -->
+            <button class="btn-primary" onclick="exportarPDF()">📄 Exportar PDF</button>
+        </div>
+        <p style="color:#6B7280; margin-bottom:20px;">Visão financeira consolidada baseada nos ganhos da corretora.</p>
+        <div class="kpi-row">
+            <div class="card"><p>Receita Total</p><h3 id="fin-receita" style="color:#059669;">R$ 0,00</h3></div>
+            <div class="card"><p>Custo Vendedores</p><h3 id="fin-custo" style="color:#DC2626;">R$ 0,00</h3></div>
+            <div class="card"><p>Margem de Contribuição</p><h3 id="fin-margem" style="color:#2563EB;">R$ 0,00</h3></div>
+            <div class="card"><p>Total em Vendas (Crédito)</p><h3 id="fin-vendas">R$ 0,00</h3></div>
+        </div>
+        <div id="fin-pdf-area">
+            <div class="grid-row">
+                <div class="card" style="flex:1;">
+                    <h2 style="font-size:16px;">🧾 Margem de Contribuição</h2>
+                    <p style="color:#6B7280; font-size:12px; margin-bottom:20px;">Receita - Custos diretos. Não é o lucro líquido.</p>
+                    <div class="fin-line"><span style="color:#059669;">+ Receita (Administradoras)</span><strong id="line-receita">R$ 0,00</strong></div>
+                    <div class="fin-line"><span style="color:#DC2626;">- Custo Vendedores (60%)</span><strong id="line-custo">R$ 0,00</strong></div>
+                    <div class="fin-line"><span style="color:#DC2626;">- Custo Gerentes</span><strong>R$ 0,00</strong></div>
+                    <hr style="border-color:#E5E7EB; margin:15px 0;">
+                    <div class="fin-line"><span style="color:#2563EB; font-weight:bold;">= Margem de Contribuição</span><strong id="line-margem" style="color:#2563EB;">R$ 0,00</strong></div>
+                </div>
+                <div class="card" style="flex:1;">
+                    <h2 style="font-size:16px;">📊 DRE — Demonstrativo do Resultado</h2>
+                    <div class="fin-line" style="margin-top:15px;"><span>Receita Bruta (Comissão)</span><strong id="dre-receita">R$ 0,00</strong></div>
+                    <div class="fin-line"><span style="color:#6B7280;">(-) Impostos Estimados (6%)</span><strong id="dre-imposto" style="color:#DC2626;">R$ 0,00</strong></div>
+                    <div class="fin-line"><span style="color:#6B7280;">(-) Custo Vendedores</span><strong id="dre-custo" style="color:#DC2626;">R$ 0,00</strong></div>
+                    <hr style="border-color:#E5E7EB; margin:15px 0;">
+                    <div class="fin-line"><span style="font-weight:bold; color:#059669;">= Resultado Líquido Estimado</span><strong id="dre-liquido" style="color:#059669;">R$ 0,00</strong></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- SIMULADOR (BUG 1 & 2 FIX) -->
+    <section id="simulador" class="page">
+        <div class="header"><h2>Simulação Rápida</h2></div>
+        <div class="grid-row">
+            <div class="card" style="flex:1;">
+                <p><strong>Categoria</strong></p>
+                <!-- BUG 2 FIX: botões com data-taxa para mudar taxa admin -->
+                <div class="btn-group" id="cat-group">
+                    <button class="btn-outline active" data-taxa="0.17" onclick="selectCat(this)">🏠 Imóvel</button>
+                    <button class="btn-outline" data-taxa="0.14" onclick="selectCat(this)">🚗 Auto</button>
+                    <button class="btn-outline" data-taxa="0.16" onclick="selectCat(this)">🚚 Pesados</button>
+                </div>
+                <div style="display:flex; gap:10px; margin-top:15px;">
+                    <div style="flex:1;">
+                        <label style="font-size:13px; color:#6B7280; font-weight:600;">Taxa Admin (%)</label>
+                        <input type="number" id="sim-input-taxa" class="input-light" value="17" step="0.1" style="width:100%; margin-top:5px;">
+                    </div>
+                    <div style="flex:1;">
+                        <label style="font-size:13px; color:#6B7280; font-weight:600;">Fundo Reserva (%)</label>
+                        <input type="number" id="sim-input-fundo" class="input-light" value="2" step="0.1" style="width:100%; margin-top:5px;">
+                    </div>
+                </div>
+                <p style="margin-top:20px;"><strong>Valor do crédito (R$)</strong></p>
+                <input type="number" id="sim-credito" class="input-light" style="width:100%; font-size:24px;" value="250000">
+                <input type="range" id="sim-slider" min="50000" max="1000000" step="10000" value="250000" style="width:100%; margin-top:10px;">
+                <p style="margin-top:20px;"><strong>Prazo</strong></p>
+                <!-- BUG 1 FIX: botões com data-prazo funcional -->
+                <div class="btn-group" id="prazo-group">
+                    <button class="btn-outline" data-prazo="120" onclick="selectPrazo(this)">120x</button>
+                    <button class="btn-outline active" data-prazo="180" onclick="selectPrazo(this)">180x</button>
+                    <button class="btn-outline" data-prazo="200" onclick="selectPrazo(this)">200x</button>
+                    <button class="btn-outline" data-prazo="240" onclick="selectPrazo(this)">240x</button>
+                </div>
+                <div class="dark-box" style="margin-top:20px;">
+                    <p style="color:#FBBF24;">Parcela mensal (estimativa)</p>
+                    <h2 id="sim-parcela" style="color:white; font-size:32px;">--</h2>
+                    <hr style="border-color:#374151; margin:15px 0;">
+                    <p style="display:flex; justify-content:space-between; color:#9CA3AF;">
+                        <span id="sim-taxa-label">Taxa admin (17%)</span>
+                        <strong style="color:white;" id="sim-taxa">--</strong>
+                    </p>
+                    <p style="display:flex; justify-content:space-between; color:#9CA3AF; margin-top:8px;">
+                        <span id="sim-fundo-label">Fundo de Reserva (2%)</span>
+                        <strong style="color:white;" id="sim-fundo">--</strong>
+                    </p>
+                </div>
+            </div>
+            <div class="card" style="flex:1;">
+                <h2>Comissão desta venda</h2>
+                <p style="color:#6B7280; font-size:14px;">Defina o % para visualizar a projeção.</p>
+                <p style="margin-top:20px;"><strong>% sobre a carta</strong></p>
+                <input type="range" id="sim-pct" min="0.5" max="5.0" step="0.1" value="3.0" style="width:100%;">
+                <p id="sim-pct-val" style="text-align:right; font-weight:bold;">3.0%</p>
+                <div class="yellow-box" style="margin-top:20px;">
+                    <p style="color:#B45309; text-align:center; font-weight:bold; font-size:12px;">COMISSÃO POR VENDA</p>
+                    <h1 id="sim-comissao" style="color:#111827; text-align:center; font-size:42px;">--</h1>
+                    <p style="text-align:center; color:#059669; font-size:12px;">● recálculo ao vivo</p>
+                </div>
+                <div style="margin-top:20px; padding:15px; background:#F9FAFB; border-radius:8px; border:1px solid #E5E7EB;">
+                    <p style="font-size:12px; color:#6B7280; margin-bottom:8px;"><strong>Resumo da Operação</strong></p>
+                    <div class="fin-line"><span style="font-size:13px;">Crédito solicitado</span><strong id="sim-resumo-cred" style="font-size:13px;">--</strong></div>
+                    <div class="fin-line"><span style="font-size:13px;">Total a pagar</span><strong id="sim-resumo-total" style="font-size:13px;">--</strong></div>
+                    <div class="fin-line"><span style="font-size:13px; color:#059669;">Sua comissão</span><strong id="sim-resumo-com" style="font-size:13px; color:#059669;">--</strong></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- CONFIG -->
+    <section id="config" class="page">
+        <div class="header"><h2>Configurações</h2></div>
+        <div class="card" style="max-width:600px;">
+            <h2 style="margin-bottom:5px;">Conexão Google Sheets</h2>
+            <p style="color:#6B7280; font-size:13px; margin-bottom:15px;">Cole aqui a URL do seu Google Apps Script (doPost webhook).</p>
+            <input type="url" id="cfg-url" class="input-light" style="width:100%; margin-bottom:15px;" placeholder="https://script.google.com/macros/s/...">
+            <button class="btn-primary" onclick="salvarConfig()">Salvar e Reconectar</button>
+        </div>
+    </section>
+</div>
+
+<!-- MODAL NOVO CLIENTE (BUG 6 FIX: campos completos + limpa ao abrir) -->
+<dialog id="modal-lead" style="border:none; border-radius:12px; padding:0; box-shadow:0 20px 60px rgba(0,0,0,0.25); max-width:560px; width:100%; margin:auto;">
+    <div style="padding:20px 25px; border-bottom:1px solid #E5E7EB; display:flex; justify-content:space-between; align-items:center; background:#F9FAFB; border-radius:12px 12px 0 0;">
+        <h2 style="font-size:18px;">Novo Cliente</h2>
+        <button onclick="fecharModal()" style="border:none; background:none; font-size:22px; cursor:pointer; color:#6B7280;">&times;</button>
+    </div>
+    <div style="padding:25px; display:grid; grid-template-columns:1fr 1fr; gap:15px;">
+        <div style="grid-column:1/-1;"><label>Nome Completo *</label><input type="text" id="nl-nome" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div><label>CPF</label><input type="text" id="nl-cpf" class="input-light" style="width:100%; margin-top:5px;" placeholder="000.000.000-00" oninput="maskCPF(this)"></div>
+        <div><label>WhatsApp</label><input type="text" id="nl-whats" class="input-light" style="width:100%; margin-top:5px;" placeholder="(11) 99999-9999" oninput="maskPhone(this)"></div>
+        <div><label>E-mail</label><input type="email" id="nl-email" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div>
+            <label>Tipo de Consórcio</label>
+            <select id="nl-tipo" class="input-light" style="width:100%; margin-top:5px;">
+                <option>Imóvel</option><option>Auto</option><option>Pesados</option><option>Serviços</option>
+            </select>
+        </div>
+        <div><label>Valor do Crédito (R$) *</label><input type="number" id="nl-cred" class="input-light" style="width:100%; margin-top:5px;" placeholder="Ex: 250000"></div>
+        <div><label>Prazo (meses)</label><input type="number" id="nl-prazo" class="input-light" style="width:100%; margin-top:5px;" placeholder="180"></div>
+        <div><label>Vendedor Responsável</label><input type="text" id="nl-vend" class="input-light" style="width:100%; margin-top:5px;" value="Equipe NJMC"></div>
+        <div><label>Origem</label>
+            <select id="nl-origem" class="input-light" style="width:100%; margin-top:5px;">
+                <option>Indicação</option><option>Instagram</option><option>WhatsApp</option><option>Site</option><option>Ligação</option>
+            </select>
+        </div>
+        <div><label>Data de Retorno</label><input type="date" id="nl-retorno" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div style="grid-column:1/-1;"><label>Observações</label><textarea id="nl-obs" class="input-light" style="width:100%; margin-top:5px; resize:vertical; min-height:60px;"></textarea></div>
+    </div>
+    <div style="padding:20px 25px; border-top:1px solid #E5E7EB; display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn-outline" onclick="fecharModal()">Cancelar</button>
+        <button class="btn-primary" onclick="salvarNovoLead()">✓ Salvar na Esteira</button>
+    </div>
+</dialog>
+
+<!-- MODAL EDITAR CLIENTE -->
+<dialog id="modal-editar" style="border:none; border-radius:12px; padding:0; box-shadow:0 20px 60px rgba(0,0,0,0.25); max-width:560px; width:100%; margin:auto;">
+    <div style="padding:20px 25px; border-bottom:1px solid #E5E7EB; display:flex; justify-content:space-between; align-items:center; background:#F9FAFB; border-radius:12px 12px 0 0;">
+        <h2 style="font-size:18px;">Editar Cliente</h2>
+        <button onclick="document.getElementById('modal-editar').close()" style="border:none; background:none; font-size:22px; cursor:pointer; color:#6B7280;">&times;</button>
+    </div>
+    <div style="padding:25px; display:grid; grid-template-columns:1fr 1fr; gap:15px;">
+        <input type="hidden" id="ed-id">
+        <div style="grid-column:1/-1;"><label>Nome Completo *</label><input type="text" id="ed-nome" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div><label>CPF</label><input type="text" id="ed-cpf" class="input-light" style="width:100%; margin-top:5px;" oninput="maskCPF(this)"></div>
+        <div><label>WhatsApp</label><input type="text" id="ed-whats" class="input-light" style="width:100%; margin-top:5px;" oninput="maskPhone(this)"></div>
+        <div><label>E-mail</label><input type="email" id="ed-email" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div>
+            <label>Tipo de Consórcio</label>
+            <select id="ed-tipo" class="input-light" style="width:100%; margin-top:5px;">
+                <option>Imóvel</option><option>Auto</option><option>Pesados</option><option>Serviços</option>
+            </select>
+        </div>
+        <div><label>Valor do Crédito (R$)</label><input type="number" id="ed-cred" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div><label>Prazo (meses)</label><input type="number" id="ed-prazo" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div><label>Vendedor</label><input type="text" id="ed-vend" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div>
+            <label>Status</label>
+            <select id="ed-status" class="input-light" style="width:100%; margin-top:5px;">
+                <option>Novo</option><option>Em Atendimento</option><option>Simulação</option><option>Proposta Enviada</option><option>Vendido (Fechado)</option><option>Perdido</option>
+            </select>
+        </div>
+        <div><label>Data de Retorno</label><input type="date" id="ed-retorno" class="input-light" style="width:100%; margin-top:5px;"></div>
+        <div style="grid-column:1/-1;"><label>Observações</label><textarea id="ed-obs" class="input-light" style="width:100%; margin-top:5px; resize:vertical; min-height:60px;"></textarea></div>
+    </div>
+    <div style="padding:20px 25px; border-top:1px solid #E5E7EB; display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn-outline" onclick="document.getElementById('modal-editar').close()">Cancelar</button>
+        <button class="btn-primary" onclick="salvarEdicao()">✓ Salvar Alterações</button>
+    </div>
+</dialog>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
+
+
+
+
+
